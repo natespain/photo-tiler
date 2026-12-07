@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Photo Tiler</title>
+<meta name="claude:search" content="A browser tool that splits a photo into equal print tiles for a collage canvas. Set the final canvas size and tile size, drop in an image, and download every tile as its own file or ganged onto print sheets with cut marks as a PDF. Looks like a press proof with fluorescent pink grid lines over the photo. Also called an image splitter, poster tiler or rasterbator.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;700;800&display=swap">
+<style>
+/* VOICE everyday studio tool, exact and quiet
+   IDEA a printer's imposition proof: the photo under a fluorescent cut grid, sheets ganged up with crop marks
+   PICTURE the live tiled canvas, large, labelled A1…; below it the print sheet as it will come off the printer
+   COLOUR paper white / ink black, Riso fluorescent pink for cut lines, Riso blue for actions
+   TYPE Archivo 800 + Archivo
+   LAYOUT laptop: settings column left, proof right; phone: title, proof, settings */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121315);--ink:light-dark(#141414,#efefeb);--soft:light-dark(#5c5c58,#a6a6a0);--panel:light-dark(#f3f3f0,#1b1c1f);--line:light-dark(#d6d6d0,#33343a);--pink:#ff48b0;--blue:light-dark(#0078bf,#3aa2e6);--stage:light-dark(#e9e9e4,#0b0c0d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-weight:800;letter-spacing:-.02em;line-height:1.05;margin:0}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(4vw,16px)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{padding:28px 0 18px;border-bottom:2px solid var(--ink)}
+header .wrap{display:flex;flex-wrap:wrap;gap:8px 32px;align-items:end;justify-content:space-between}
+h1{font-size:clamp(32px,5vw,46px)}
+header p{margin:0;max-width:58ch;color:var(--soft)}
+</style>
+<header><div class="wrap"><h1>Photo tiler</h1><p>Split a photo into equal tiles for a collage canvas. Set the canvas and tile sizes, drop in an image, then download each tile as its own file or ganged onto print sheets with cut marks.</p></div></header>
+
+<style>
+.app{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:36px;padding-top:28px;padding-bottom:48px}
+@media(max-width:860px){.app{grid-template-columns:minmax(0,1fr)}.proof{order:-1}}
+form{display:grid;gap:14px;align-content:start}
+fieldset{border:0;margin:0;padding:16px;background:var(--panel);border-radius:10px;display:grid;gap:12px}
+legend{float:left;width:100%;font-weight:800;font-size:17px;padding:0;margin-bottom:2px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;clear:both}
+label{display:grid;gap:4px;font-size:14px;color:var(--soft)}
+.unit{position:relative}.unit input{padding-right:30px}.unit::after{content:attr(data-u);position:absolute;right:10px;top:50%;translate:0 -50%;font-size:14px;color:var(--soft);pointer-events:none}
+input,select{font:16px Archivo,system-ui,sans-serif;color:var(--ink);background:var(--bg);border:1.5px solid var(--line);border-radius:6px;min-height:44px;padding:8px 10px;width:100%}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid var(--pink);outline-offset:1px}
+.check{display:flex;align-items:center;gap:10px;color:var(--ink);font-size:15px;min-height:44px}
+.check input{width:20px;min-height:20px;accent-color:var(--pink)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+button{font:600 15px Archivo,system-ui,sans-serif;min-height:44px;border-radius:6px;cursor:pointer;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);padding:8px 12px}
+button:hover{border-color:var(--ink)}
+button:disabled{opacity:.45;cursor:progress}
+.chip{min-height:38px;font-size:14px;font-weight:500;padding:6px 10px}
+.hint{font-size:13px;color:var(--soft);margin:0}
+.drop{border:1.5px dashed var(--line);border-radius:8px;padding:14px;text-align:center;display:grid;gap:6px;cursor:pointer;color:var(--ink)}
+.drop:hover{border-color:var(--pink)}
+.drop b{font-size:15px}
+#file{position:absolute;width:1px;height:1px;opacity:0}
+</style>
+<div class="wrap app">
+<form id="f" autocomplete="off">
+  <fieldset>
+    <legend>Photo</legend>
+    <label class="drop" for="file"><b>Choose or drop a photo</b><span class="hint" id="imgInfo">Sample image loaded</span></label>
+    <input type="file" id="file" accept="image/jpeg,image/png,image/webp,image/gif">
+    <label>File name prefix<input id="name" type="text" spellcheck="false"></label>
+  </fieldset>
+  <fieldset>
+    <legend>Final canvas</legend>
+    <div class="row"><label>Width<span class="unit" data-u="in"><input id="W" type="number" min="0.25" step="0.25" inputmode="decimal"></span></label><label>Height<span class="unit" data-u="in"><input id="H" type="number" min="0.25" step="0.25" inputmode="decimal"></span></label></div>
+    <label>Photo placement<select id="fit"><option value="cover">Crop to fill the canvas</option><option value="contain">Fit whole photo, white margins</option></select></label>
+    <div class="chips"><button type="button" class="chip" data-preset="a">12 × 12 in, 2 in tiles</button><button type="button" class="chip" data-preset="b">24 × 36 in, 8 × 10 sheets</button></div>
+  </fieldset>
+  <fieldset>
+    <legend>Tiles</legend>
+    <div class="row"><label>Tile width<span class="unit" data-u="in"><input id="tw" type="number" min="0.25" step="0.125" inputmode="decimal"></span></label><label>Tile height<span class="unit" data-u="in"><input id="th" type="number" min="0.25" step="0.125" inputmode="decimal"></span></label></div>
+    <button type="button" id="swap">Swap tile orientation</button>
+    <label>If tiles don’t divide evenly<select id="align"><option value="start">Short tiles at right and bottom</option><option value="center">Short tiles split across both edges</option></select></label>
+    <label>Bleed on each side<span class="unit" data-u="in"><input id="bleed" type="number" min="0" step="0.0625" inputmode="decimal"></span></label>
+    <p class="hint">Bleed prints a sliver of the neighbouring image past each edge, so overlaps and imperfect trims don’t leave white gaps.</p>
+  </fieldset>
+  <fieldset>
+    <legend>Files</legend>
+    <div class="row"><label>Resolution<span class="unit" data-u="dpi"><input id="dpi" type="number" min="72" max="1200" step="1" inputmode="numeric" style="padding-right:40px"></span></label><label>Format<select id="fmt"><option value="jpg">JPEG</option><option value="png">PNG</option></select></label></div>
+  </fieldset>
+  <fieldset>
+    <legend>Print sheets</legend>
+    <label>Paper<select id="paper"></select></label>
+    <div class="row" id="customRow"><label>Paper width<span class="unit" data-u="in"><input id="pw" type="number" min="1" step="0.25" inputmode="decimal"></span></label><label>Paper height<span class="unit" data-u="in"><input id="ph" type="number" min="1" step="0.25" inputmode="decimal"></span></label></div>
+    <div class="row"><label>Margin<span class="unit" data-u="in"><input id="margin" type="number" min="0" step="0.0625" inputmode="decimal"></span></label><label>Gap between<span class="unit" data-u="in"><input id="gap" type="number" min="0" step="0.0625" inputmode="decimal"></span></label></div>
+    <label class="check"><input type="checkbox" id="labels"> Print tile labels under each tile</label>
+    <p class="hint">Most desktop printers can’t print closer than about 0.25 in to the edge. Set margin to 0 only for borderless printing.</p>
+  </fieldset>
+</form>
+
+<style>
+.proof{display:grid;gap:18px;align-content:start}
+.stage{background:var(--stage);border-radius:10px;padding:clamp(14px,3vw,32px);display:grid;place-items:center;position:relative}
+.stage canvas{display:block;box-shadow:0 1px 0 rgba(0,0,0,.08),0 10px 30px -12px rgba(0,0,0,.35);touch-action:none}
+.stage.drag{outline:3px dashed var(--pink);outline-offset:-8px}
+.cap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 16px;font-size:14px;color:var(--soft);margin-top:-8px}
+.cap button{min-height:32px;font-size:13px;padding:4px 10px}
+.figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;background:var(--ink);border:2px solid var(--ink);border-radius:8px;overflow:hidden}
+@media(min-width:1100px){.figs{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.figs div{background:var(--bg);padding:10px 14px}
+.figs b{display:block;font-size:clamp(20px,2.3vw,28px);font-weight:800;letter-spacing:-.02em;line-height:1.1;white-space:nowrap}
+.figs span{font-size:13px;color:var(--soft)}
+.notes{display:grid;gap:8px}
+.note{border-left:4px solid var(--pink);padding:8px 12px;background:var(--panel);border-radius:0 6px 6px 0;font-size:15px}
+.note .chips{margin-top:8px}
+.go{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.go button{background:var(--blue);color:#fff;border-color:var(--blue);font-size:16px;padding:10px 18px}
+.go button:hover{filter:brightness(1.1)}
+#status{font-size:14px;color:var(--soft);flex:1 1 220px}
+.bar{height:4px;background:var(--line);border-radius:2px;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;width:0;background:var(--pink);transition:width .2s}
+h2{font-size:24px;margin-top:14px}
+.sheethead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:10px}
+.pager{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--soft)}
+.pager button{min-width:44px}
+</style>
+<section class="proof" aria-label="Preview">
+  <div class="stage" id="stage"><canvas id="pv" aria-label="Photo with tile grid"></canvas></div>
+  <div class="cap"><span id="capText">Sample image. Drag the preview to reposition a cropped photo.</span><button type="button" id="recenter">Re-center photo</button></div>
+  <div class="figs" id="figs"></div>
+  <div class="notes" id="notes"></div>
+  <div class="go"><button type="button" id="dlZip">Download tiles (.zip)</button><button type="button" id="dlPdf">Download print sheets (.pdf)</button><div id="status">Tiles are cut from the full-resolution photo in your browser; nothing is uploaded.<div class="bar"><i id="barI"></i></div></div></div>
+  <div class="sheethead"><h2>Print sheet</h2><div class="pager"><button type="button" id="prev" aria-label="Previous sheet">‹</button><span id="pageTxt">Sheet 1 of 1</span><button type="button" id="next" aria-label="Next sheet">›</button></div></div>
+  <p class="hint" id="sheetTxt"></p>
+  <div class="stage"><canvas id="sv" aria-label="Print sheet layout"></canvas></div>
+  <p class="hint">The PDF opens with an assembly map, then one page per sheet. Print at 100% or “Actual size”, never “Fit to page”, or the tiles won’t measure true. Rows are lettered top to bottom, columns numbered left to right.</p>
+</section>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const PAPERS={letter:[8.5,11,'Letter, 8.5 × 11 in'],legal:[8.5,14,'Legal, 8.5 × 14 in'],tabloid:[11,17,'Tabloid, 11 × 17 in'],superb:[13,19,'Super B, 13 × 19 in'],p8x10:[8,10,'8 × 10 in'],p11x14:[11,14,'11 × 14 in'],a4:[8.27,11.69,'A4'],a3:[11.69,16.54,'A3'],custom:[8.5,11,'Custom size']};
+const D={W:12,H:12,tw:2,th:2,align:'start',bleed:0,dpi:300,fmt:'jpg',fit:'cover',paper:'legal',pw:8.5,ph:14,margin:.25,gap:.25,labels:true,name:'tile'};
+const PRESETS={a:{W:12,H:12,tw:2,th:2,paper:'legal',pw:8.5,ph:14,margin:.25,gap:.25,labels:true},b:{W:24,H:36,tw:8,th:10,paper:'p8x10',pw:8,ph:10,margin:0,gap:0,labels:false}};
+const NUM=['W','H','tw','th','bleed','dpi','pw','ph','margin','gap'];
+let S={...D};try{Object.assign(S,JSON.parse(localStorage.getItem('photoTiler')||'{}'))}catch(e){}
+let isSample=true,img=null,iw=0,ih=0,fx=.5,fy=.5,sheet=0,busy=false,dl=null,dlDone=false;
+const save=()=>{try{localStorage.setItem('photoTiler',JSON.stringify(S))}catch(e){}};
+const f2=n=>String(+(+n).toFixed(4));
+const tick=()=>new Promise(r=>setTimeout(r,0));
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+
+$('paper').innerHTML=Object.entries(PAPERS).map(([k,v])=>`<option value="${k}">${v[2]}</option>`).join('');
+
+function makeSample(){const c=document.createElement('canvas');c.width=c.height=2400;const g=c.getContext('2d');
+  const sky=g.createLinearGradient(0,0,0,2400);sky.addColorStop(0,'#ffe0ef');sky.addColorStop(.5,'#ff9fce');sky.addColorStop(1,'#ff48b0');g.fillStyle=sky;g.fillRect(0,0,2400,2400);
+  g.fillStyle='rgba(255,255,255,.22)';for(let y=40;y<1200;y+=56)for(let x=20;x<2440;x+=56){g.beginPath();g.arc(x+(y/56%2)*28,y,3+(1200-y)/90,0,7);g.fill()}
+  g.fillStyle='#fff4c8';g.beginPath();g.arc(1580,860,320,0,7);g.fill();
+  [['#59a9e3',1250,.0021,170],['#0078bf',1500,.0016,210],['#005a8f',1790,.0012,230],['#10304a',2080,.0019,150]].forEach(([col,base,q,a],k)=>{g.fillStyle=col;g.beginPath();g.moveTo(0,2400);for(let x=0;x<=2400;x+=16)g.lineTo(x,base+Math.sin(x*q+k*1.7)*a+Math.sin(x*q*2.7+k)*a*.35);g.lineTo(2400,2400);g.fill()});
+  return c}
+
+function syncFields(){for(const k of Object.keys(D)){const el=$(k);if(!el)continue;if(el.type==='checkbox')el.checked=!!S[k];else el.value=NUM.includes(k)?f2(S[k]):S[k]}$('customRow').style.display=S.paper==='custom'?'':'none'}
+function readField(k){const el=$(k);if(el.type==='checkbox')return el.checked;if(NUM.includes(k)){const v=parseFloat(el.value);if(!isFinite(v))return null;const min=['bleed','margin','gap'].includes(k)?0:k==='dpi'?72:.125;return Math.max(min,Math.min(k==='dpi'?1200:1000,v))}return el.value}
+
+function rowName(i){let s='';i++;while(i>0){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=Math.floor((i-1)/26)}return s}
+function geo(){const axis=(L,t)=>{const n=Math.max(1,Math.ceil(L/t-1e-6)),o=S.align==='center'?(L-n*t)/2:0,a=[];for(let i=0;i<n;i++){const s=Math.max(0,o+i*t),e=Math.min(L,o+(i+1)*t);a.push({s,len:e-s,part:e-s<t-1e-6})}return a};
+  const cs=axis(S.W,S.tw),rs=axis(S.H,S.th),pad=String(cs.length).length,tiles=[];
+  rs.forEach((r,ri)=>cs.forEach((c,ci)=>tiles.push({ri,ci,x:c.s,y:r.s,w:c.len,h:r.len,part:c.part||r.part,label:rowName(ri)+String(ci+1).padStart(pad,'0')})));
+  return{cs,rs,tiles}}
+function map(){const s=S.fit==='cover'?Math.min(iw/S.W,ih/S.H):Math.max(iw/S.W,ih/S.H);return{s,ox:(iw-S.W*s)*fx,oy:(ih-S.H*s)*fy}}
+function region(g,r,dx,dy,dw,dh,m){const sx=m.ox+r.x*m.s,sy=m.oy+r.y*m.s,sw=r.w*m.s,sh=r.h*m.s;
+  const x0=Math.max(0,sx),y0=Math.max(0,sy),x1=Math.min(iw,sx+sw),y1=Math.min(ih,sy+sh);if(x1<=x0||y1<=y0)return;
+  g.drawImage(img,x0,y0,x1-x0,y1-y0,dx+(x0-sx)/sw*dw,dy+(y0-sy)/sh*dh,(x1-x0)/sw*dw,(y1-y0)/sh*dh)}
+function tileCanvas(t,m,rot){const b=S.bleed,r={x:t.x-b,y:t.y-b,w:t.w+2*b,h:t.h+2*b},pw=Math.max(1,Math.round(r.w*S.dpi)),ph=Math.max(1,Math.round(r.h*S.dpi));
+  const c=document.createElement('canvas');c.width=rot?ph:pw;c.height=rot?pw:ph;const g=c.getContext('2d');g.imageSmoothingQuality='high';g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);
+  if(rot){g.translate(ph,0);g.rotate(Math.PI/2)}region(g,r,0,0,pw,ph,m);return c}
+function plan(G){const b=S.bleed,cw=S.tw+2*b,ch=S.th+2*b,aw=S.pw-2*S.margin,ah=S.ph-2*S.margin;
+  const n=(a,c)=>a+1e-6<c?0:Math.floor((a+S.gap)/(c+S.gap)+1e-6);
+  const A={nx:n(aw,cw),ny:n(ah,ch),rot:false,cw,ch},B={nx:n(aw,ch),ny:n(ah,cw),rot:true,cw:ch,ch:cw};
+  const P=A.nx*A.ny>=B.nx*B.ny?A:B;P.per=P.nx*P.ny;if(!P.per)return{per:0,sheets:0};
+  P.x0=(S.pw-(P.nx*P.cw+(P.nx-1)*S.gap))/2;P.y0=(S.ph-(P.ny*P.ch+(P.ny-1)*S.gap))/2;P.sheets=Math.ceil(G.tiles.length/P.per);return P}
+function placed(P,G,sh){const out=[],b=S.bleed;for(let k=sh*P.per;k<Math.min(G.tiles.length,(sh+1)*P.per);k++){const t=G.tiles[k],i=k-sh*P.per,x=P.x0+(i%P.nx)*(P.cw+S.gap),y=P.y0+Math.floor(i/P.nx)*(P.ch+S.gap),w=(P.rot?t.h:t.w)+2*b,h=(P.rot?t.w:t.h)+2*b;out.push({t,x,y,w,h,tx:x+b,ty:y+b,tw:w-2*b,th:h-2*b})}return out}
+function marks(P,list){const L=[],b=S.bleed;
+  if(S.gap>=.1){const o=b+.03,len=Math.min(.15,S.gap/2-.03);if(len>.03)for(const p of list){const X=[p.tx,p.tx+p.tw],Y=[p.ty,p.ty+p.th];X.forEach((x,i)=>Y.forEach((y,j)=>{const sx=i?1:-1,sy=j?1:-1;L.push([x+sx*o,y,x+sx*(o+len),y],[x,y+sy*o,x,y+sy*(o+len)])}))}}
+  else{const xs=new Set(),ys=new Set();let top=1e9,bot=0,lef=1e9,rig=0;for(const p of list){xs.add(+p.tx.toFixed(4));xs.add(+(p.tx+p.tw).toFixed(4));ys.add(+p.ty.toFixed(4));ys.add(+(p.ty+p.th).toFixed(4));top=Math.min(top,p.y);bot=Math.max(bot,p.y+p.h);lef=Math.min(lef,p.x);rig=Math.max(rig,p.x+p.w)}
+    const len=v=>Math.min(.25,v-.1);
+    if(len(top)>.04)xs.forEach(x=>{L.push([x,top-.04,x,top-.04-len(top)])});if(len(S.ph-bot)>.04)xs.forEach(x=>{L.push([x,bot+.04,x,bot+.04+len(S.ph-bot)])});
+    if(len(lef)>.04)ys.forEach(y=>{L.push([lef-.04,y,lef-.04-len(lef),y])});if(len(S.pw-rig)>.04)ys.forEach(y=>{L.push([rig+.04,y,rig+.04+len(S.pw-rig),y])})}
+  return L}
+
+function overlay(g,k,G,labels,sc=1){g.save();const hatch=document.createElement('canvas');hatch.width=hatch.height=10;const hg=hatch.getContext('2d');hg.strokeStyle='rgba(255,72,176,.55)';hg.lineWidth=1.5;hg.beginPath();hg.moveTo(0,10);hg.lineTo(10,0);hg.stroke();
+  for(const t of G.tiles)if(t.part){g.fillStyle=g.createPattern(hatch,'repeat');g.fillRect(t.x*k,t.y*k,t.w*k,t.h*k)}
+  const lines=[];G.cs.forEach(c=>lines.push([c.s,0,c.s,S.H]));lines.push([S.W,0,S.W,S.H]);G.rs.forEach(r=>lines.push([0,r.s,S.W,r.s]));lines.push([0,S.H,S.W,S.H]);
+  [['rgba(255,255,255,.85)',3.5],['#ff48b0',1.5]].forEach(([c,w])=>{g.strokeStyle=c;g.lineWidth=w*sc;g.beginPath();for(const l of lines){g.moveTo(Math.round(l[0]*k)+.5,Math.round(l[1]*k)+.5);g.lineTo(Math.round(l[2]*k)+.5,Math.round(l[3]*k)+.5)}g.stroke()});
+  const minSide=Math.min(...G.tiles.map(t=>Math.min(t.w,t.h)))*k;
+  if(labels&&minSide>=24){const fs=Math.max(10,Math.min(15*sc,minSide*.22));g.font=`700 ${fs}px Archivo, system-ui, sans-serif`;g.textAlign='left';g.textBaseline='top';g.lineJoin='round';
+    for(const t of G.tiles){const x=t.x*k+4*sc,y=t.y*k+4*sc;g.lineWidth=3*sc;g.strokeStyle='rgba(255,255,255,.9)';g.strokeText(t.label,x,y);g.fillStyle='#c4006f';g.fillText(t.label,x,y)}}
+  g.restore()}
+
+let pvK=1;
+function drawPreview(G){const st=$('stage'),cv=$('pv'),cs=getComputedStyle(st),avail=st.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight),maxH=Math.max(260,Math.min(innerHeight*.7,700));
+  const k=Math.min(avail/S.W,maxH/S.H),w=S.W*k,h=S.H*k,dpr=devicePixelRatio||1;pvK=k;cv.style.width=w+'px';cv.style.height=h+'px';cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);
+  const g=cv.getContext('2d');g.scale(dpr,dpr);g.fillStyle='#fff';g.fillRect(0,0,w,h);if(img)region(g,{x:0,y:0,w:S.W,h:S.H},0,0,w,h,map());overlay(g,k,G,true);
+  cv.style.cursor=img&&movable()?'grab':'default'}
+function movable(){const m=map();return Math.abs(iw-S.W*m.s)>1||Math.abs(ih-S.H*m.s)>1}
+
+function drawSheet(G,P){const cv=$('sv'),st=cv.parentElement,cs=getComputedStyle(st),avail=st.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight),maxH=Math.max(240,Math.min(innerHeight*.65,560));
+  const k=Math.min(avail/S.pw,maxH/S.ph),w=S.pw*k,h=S.ph*k,dpr=devicePixelRatio||1;cv.style.width=w+'px';cv.style.height=h+'px';cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);
+  const g=cv.getContext('2d');g.scale(dpr,dpr);g.fillStyle='#fff';g.fillRect(0,0,w,h);
+  if(S.margin>0){g.setLineDash([4,4]);g.strokeStyle='#d8d8d2';g.strokeRect(S.margin*k+.5,S.margin*k+.5,(S.pw-2*S.margin)*k-1,(S.ph-2*S.margin)*k-1);g.setLineDash([])}
+  if(!P.per||!img)return;const m=map(),list=placed(P,G,sheet);
+  for(const p of list){const r={x:p.t.x-S.bleed,y:p.t.y-S.bleed,w:p.t.w+2*S.bleed,h:p.t.h+2*S.bleed};g.save();g.translate(p.x*k,p.y*k);if(P.rot){g.translate(p.w*k,0);g.rotate(Math.PI/2)}region(g,r,0,0,r.w*k,r.h*k,m);g.restore()}
+  g.strokeStyle='#141414';g.lineWidth=1;g.beginPath();for(const l of marks(P,list)){g.moveTo(l[0]*k,l[1]*k);g.lineTo(l[2]*k,l[3]*k)}g.stroke();
+  if(S.labels&&S.gap>=.12){g.fillStyle='#555';g.font=`500 ${Math.max(9,Math.min(12,k*.09))}px Archivo, system-ui, sans-serif`;g.textBaseline='top';for(const p of list)g.fillText(p.t.label,(p.tx+.06)*k,(p.ty+p.th+S.bleed+.03)*k)}}
+
+function render(){const G=geo(),P=plan(G),n=G.tiles.length;sheet=Math.min(sheet,Math.max(0,P.sheets-1));
+  drawPreview(G);drawSheet(G,P);
+  const px=`${Math.round(S.tw*S.dpi)} × ${Math.round(S.th*S.dpi)}`;
+  $('figs').innerHTML=[[n,n===1?'tile':'tiles'],[`${G.cs.length} × ${G.rs.length}`,'columns × rows'],[px,'pixels per full tile'],[P.per?P.sheets:'–',P.per?`${P.sheets===1?'sheet':'sheets'}, ${P.per} per sheet`:'sheets: tile too big']].map(([b,s])=>`<div><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
+  const N=[];
+  const uneven=(L,t,dimName,key)=>{const q=L/t;if(Math.abs(q-Math.round(q))<1e-6)return;const lo=Math.floor(q),hi=Math.ceil(q),opts=[];if(lo>=1)opts.push([L/lo,lo]);opts.push([L/hi,hi]);
+    const short=S.align==='center'?`two short ${dimName==='width'?'columns':'rows'} of ${f2((L-(hi-2)*t)/2)} in`:`a last ${dimName==='width'?'column':'row'} only ${f2(L-lo*t)} in ${dimName==='width'?'wide':'tall'}`;
+    N.push(`<div class="note">${f2(L)} in ÷ ${f2(t)} in tiles = ${f2(q)}, so the grid has ${short} (hatched). For an even grid:<div class="chips">${opts.map(([v,c])=>`<button type="button" class="chip" data-set="${key}:${v}">${f2(v)} in tiles (${c} ${dimName==='width'?'across':'down'})</button>`).join('')}</div></div>`)};
+  uneven(S.W,S.tw,'width','tw');uneven(S.H,S.th,'height','th');
+  const evenNow=x=>Math.abs(x-Math.round(x))<1e-6;
+  if(!(evenNow(S.W/S.tw)&&evenNow(S.H/S.th))&&evenNow(S.W/S.th)&&evenNow(S.H/S.tw))N.push(`<div class="note">Turning the tiles to ${f2(S.th)} × ${f2(S.tw)} in divides this canvas evenly.<div class="chips"><button type="button" class="chip" data-swap="1">Swap tile orientation</button></div></div>`);
+  if(img){const ia=iw/ih,ca=S.W/S.H;if(Math.abs(ia/ca-1)>.005)N.push(`<div class="note">${S.fit==='cover'?`The photo (${iw} × ${ih} px) is a different shape from the canvas, so it’s cropped to fill. Drag the preview to choose what stays.`:`The photo is a different shape from the canvas, so white margins fill the rest.`}</div>`);
+    const ppi=Math.round(map().s);if(!isSample)N.push(`<div class="note">${ppi>=S.dpi?`Your photo supplies about ${ppi} pixels per inch at ${f2(S.W)} × ${f2(S.H)} in, enough for ${S.dpi} dpi.`:ppi>=180?`Your photo supplies about ${ppi} pixels per inch at this size. Tiles are upsampled to ${S.dpi} dpi; at arm’s length it will still look good.`:`Your photo supplies only about ${ppi} pixels per inch at this size, so tiles may print soft. Use a larger file or a smaller canvas.`}</div>`)}
+  if(!P.per)N.push(`<div class="note">A ${f2(S.tw+2*S.bleed)} × ${f2(S.th+2*S.bleed)} in tile doesn’t fit inside the ${f2(S.pw)} × ${f2(S.ph)} in paper with ${f2(S.margin)} in margins. Set margin to 0 for borderless printing, choose bigger paper, or download the individual tile files and print each at actual size.</div>`);
+  if(S.labels&&S.gap<.12&&P.per)N.push(`<div class="note">Tile labels need a gap of at least 0.125 in between tiles. With no room for them, use the assembly map on the first page of the PDF.</div>`);
+  $('notes').innerHTML=N.join('');
+  $('pageTxt').textContent=P.per?`Sheet ${sheet+1} of ${P.sheets}`:'No sheets';$('prev').disabled=sheet<=0;$('next').disabled=sheet>=P.sheets-1;
+  $('sheetTxt').textContent=P.per?`${P.nx} × ${P.ny} tiles per ${f2(S.pw)} × ${f2(S.ph)} in sheet${P.rot?', turned sideways to fit more':''}. Dashed line shows the margin; black ticks are cut marks.`:'';
+  $('dlPdf').disabled=busy||!P.per||!img;$('dlZip').disabled=busy||!img}
+
+function setImg(src,w,h,label){img=src;iw=w;ih=h;fx=fy=.5;$('imgInfo').textContent=label;render()}
+function loadFile(file){if(!file)return;if(!/^image\//.test(file.type)&&!/\.(jpe?g|png|webp|gif)$/i.test(file.name)){status('That file isn’t an image. Use a JPEG, PNG or WebP.');return}
+  const url=URL.createObjectURL(file),im=new Image();im.onload=()=>{const stem=file.name.replace(/\.[^.]+$/,'').replace(/[^A-Za-z0-9 _-]+/g,'').trim().replace(/\s+/g,'-')||'tile';S.name=stem;$('name').value=stem;save();isSample=false;
+    setImg(im,im.naturalWidth,im.naturalHeight,`${file.name}, ${im.naturalWidth} × ${im.naturalHeight} px`);$('capText').textContent='Drag the preview to reposition a cropped photo.'};
+  im.onerror=()=>status('This browser couldn’t read that file. Export it as JPEG, PNG or WebP and try again.');im.src=url}
+
+function status(t,p){$('status').firstChild.textContent=t;$('barI').style.width=(p==null?0:p*100)+'%'}
+
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc(u){let c=0xFFFFFFFF;for(let i=0;i<u.length;i++)c=CRC[(c^u[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0}
+function pngDpi(b,dpi){const ppm=Math.round(dpi/.0254),v=new DataView(b.buffer,b.byteOffset);let o=8;
+  while(o<b.length){const len=v.getUint32(o),type=String.fromCharCode(...b.subarray(o+4,o+8));if(type==='pHYs'){v.setUint32(o+8,ppm);v.setUint32(o+12,ppm);b[o+16]=1;v.setUint32(o+17,crc(b.subarray(o+4,o+17)));return b}if(type==='IDAT')break;o+=12+len}
+  const ch=new Uint8Array(21),cv=new DataView(ch.buffer);cv.setUint32(0,9);ch.set([112,72,89,115],4);cv.setUint32(8,ppm);cv.setUint32(12,ppm);ch[16]=1;cv.setUint32(17,crc(ch.subarray(4,17)));
+  const out=new Uint8Array(b.length+21);out.set(b.subarray(0,33));out.set(ch,33);out.set(b.subarray(33),54);return out}
+function jpgDpi(b,dpi){if(b[2]===0xFF&&b[3]===0xE0&&String.fromCharCode(b[6],b[7],b[8],b[9])==='JFIF'){b[13]=1;b[14]=dpi>>8;b[15]=dpi&255;b[16]=dpi>>8;b[17]=dpi&255}return b}
+const toBlob=(c,t,q)=>new Promise(r=>c.toBlob(r,t,q));
+
+function mapCanvas(G,maxW,maxH){const k=Math.min(maxW/S.W,maxH/S.H),c=document.createElement('canvas');c.width=Math.round(S.W*k);c.height=Math.round(S.H*k);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);region(g,{x:0,y:0,w:S.W,h:S.H},0,0,c.width,c.height,map());overlay(g,k,G,true,Math.max(1,Math.max(c.width,c.height)/700));return c}
+function readme(G){return [`Photo tiler: ${S.name}`,``,`Final canvas: ${f2(S.W)} x ${f2(S.H)} in`,`Tile size: ${f2(S.tw)} x ${f2(S.th)} in (${G.cs.length} columns x ${G.rs.length} rows = ${G.tiles.length} tiles)`,`Resolution: ${S.dpi} dpi${S.bleed?`, ${f2(S.bleed)} in bleed on every side (trim it off or overlap it)`:''}`,``,`Naming: rows are lettered from the top (A, B, C...), columns numbered from the left. ${S.name}_A1 is the top-left tile.`,G.tiles.some(t=>t.part)?`Some edge tiles are shorter because the canvas doesn't divide evenly by the tile size.`:`Every tile is the same size.`,`Print at 100% / actual size, not "fit to page". See ${S.name}_layout-map.jpg for placement.`].join('\r\n')}
+
+async function getDl(){if(!dlDone){status('Connecting to downloads…');for(let i=0;i<40&&!dlDone;i++)await new Promise(r=>setTimeout(r,250))}return dl}
+function plainDownload(filename,blob){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);status(`Saved ${filename}.`,1)}
+async function deliver(filename,blob){if(!window.claude){plainDownload(filename,blob);return}const d=await getDl();if(!d){status('Downloads aren’t available in this view. Open this page on claude.ai in a browser to save files.');return}
+  try{await d.save({filename,data:blob});status(`Saved ${filename}.`,1)}catch(e){const c=e&&e.code;status(c==='declined'?'Download cancelled.':c==='rate_limited'?'A download prompt is already open. Finish it, then try again.':c==='host_unavailable'?'This app can’t save files. Open the page in a browser or on a computer.':`Couldn’t save the file${e&&e.message?': '+e.message:''}.`)}}
+async function run(kind){if(busy||!img)return;busy=true;render();try{const G=geo(),m=map(),n=G.tiles.length;
+  if(kind==='zip'){if(!window.JSZip)throw new Error('the zip library didn’t load');const z=new JSZip(),ext=S.fmt;
+    for(let i=0;i<n;i++){const t=G.tiles[i];status(`Cutting tile ${t.label} (${i+1} of ${n})…`,i/n);await tick();const c=tileCanvas(t,m,false);let u=new Uint8Array(await (await toBlob(c,ext==='png'?'image/png':'image/jpeg',.95)).arrayBuffer());u=ext==='png'?pngDpi(u,S.dpi):jpgDpi(u,S.dpi);z.file(`${S.name}_${t.label}.${ext}`,u)}
+    z.file(`${S.name}_layout-map.jpg`,new Uint8Array(await (await toBlob(mapCanvas(G,1600,1600),'image/jpeg',.9)).arrayBuffer()));z.file('README.txt',readme(G));
+    status('Packing the zip…',1);const blob=await z.generateAsync({type:'blob'});await deliver(`${S.name}_tiles_${f2(S.W)}x${f2(S.H)}.zip`,blob)}
+  else{if(!window.jspdf)throw new Error('the PDF library didn’t load');const P=plan(G),o=S.pw>S.ph?'l':'p',pdf=new window.jspdf.jsPDF({unit:'in',format:[S.pw,S.ph],orientation:o,compress:true});
+    const mx=Math.max(.4,S.margin);pdf.setFont('helvetica','bold');pdf.setFontSize(14);pdf.text(`${S.name}: assembly map`,mx,mx+.15);pdf.setFont('helvetica','normal');pdf.setFontSize(9);
+    pdf.text([`Canvas ${f2(S.W)} x ${f2(S.H)} in  |  ${G.cs.length} x ${G.rs.length} = ${n} tiles of ${f2(S.tw)} x ${f2(S.th)} in  |  ${P.sheets} sheet${P.sheets>1?'s':''}, ${S.dpi} dpi${S.bleed?`, ${f2(S.bleed)} in bleed`:''}`,'Rows lettered from the top, columns numbered from the left. Print at 100% / Actual size, not Fit to page.'],mx,mx+.45);
+    const aw=S.pw-2*mx,ah=S.ph-2*mx-.9,mk=Math.min(aw/S.W,ah/S.H),mc=mapCanvas(G,Math.min(2000,aw*200),Math.min(2000,ah*200));pdf.addImage(mc.toDataURL('image/jpeg',.88),'JPEG',(S.pw-S.W*mk)/2,mx+.8,S.W*mk,S.H*mk);
+    let done=0;for(let sh=0;sh<P.sheets;sh++){pdf.addPage([S.pw,S.ph],o);const list=placed(P,G,sh);
+      for(const p of list){status(`Laying out sheet ${sh+1} of ${P.sheets}: tile ${p.t.label}…`,done/n);await tick();pdf.addImage(tileCanvas(p.t,m,P.rot).toDataURL('image/jpeg',.93),'JPEG',p.x,p.y,p.w,p.h,undefined,'FAST');done++}
+      pdf.setDrawColor(0);pdf.setLineWidth(.004);for(const l of marks(P,list))pdf.line(...l);
+      if(S.labels&&S.gap>=.12){pdf.setFontSize(6);pdf.setTextColor(90);for(const p of list)pdf.text(p.t.label,p.tx+.06,p.ty+p.th+S.bleed+.09);pdf.setTextColor(0)}}
+    status('Writing the PDF…',1);await deliver(`${S.name}_print-sheets_${f2(S.W)}x${f2(S.H)}.pdf`,pdf.output('blob'))}
+}catch(e){status(`Something went wrong: ${e.message||e}`)}finally{busy=false;render()}}
+
+$('f').addEventListener('input',e=>{const k=e.target.id;if(!(k in D))return;const v=readField(k);if(v===null)return;S[k]=v;
+  if(k==='paper'&&v!=='custom'){S.pw=PAPERS[v][0];S.ph=PAPERS[v][1];syncFields()}if(k==='paper')$('customRow').style.display=v==='custom'?'':'none';
+  if((k==='pw'||k==='ph')&&S.paper!=='custom'){S.paper='custom';$('paper').value='custom';$('customRow').style.display=''}
+  if(k==='name')S.name=String(v).replace(/[^A-Za-z0-9 _-]+/g,'').trim().replace(/\s+/g,'-')||'tile';save();render()});
+$('f').addEventListener('change',e=>{if(NUM.includes(e.target.id))e.target.value=f2(S[e.target.id])});
+$('f').addEventListener('submit',e=>e.preventDefault());
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.preset){Object.assign(S,PRESETS[b.dataset.preset]);sheet=0;syncFields();save();render()}
+  else if(b.dataset.set){const[k,v]=b.dataset.set.split(':');S[k]=+v;syncFields();save();render()}
+  else if(b.dataset.swap||b.id==='swap'){[S.tw,S.th]=[S.th,S.tw];syncFields();save();render()}
+  else if(b.id==='recenter'){fx=fy=.5;render()}
+  else if(b.id==='prev'){sheet=Math.max(0,sheet-1);render()}else if(b.id==='next'){sheet++;render()}
+  else if(b.id==='dlZip')run('zip');else if(b.id==='dlPdf')run('pdf')});
+$('file').addEventListener('change',e=>loadFile(e.target.files[0]));
+const stage=$('stage');['dragenter','dragover'].forEach(t=>document.addEventListener(t,e=>{e.preventDefault();stage.classList.add('drag')}));
+['dragleave','drop'].forEach(t=>document.addEventListener(t,e=>{e.preventDefault();if(t==='drop'||e.target===document.documentElement)stage.classList.remove('drag')}));
+document.addEventListener('drop',e=>{stage.classList.remove('drag');loadFile(e.dataTransfer&&e.dataTransfer.files[0])});
+let drag=null;const pv=$('pv');
+pv.addEventListener('pointerdown',e=>{if(!img||!movable())return;drag={x:e.clientX,y:e.clientY};pv.setPointerCapture(e.pointerId);pv.style.cursor='grabbing'});
+pv.addEventListener('pointermove',e=>{if(!drag)return;const m=map(),dx=(e.clientX-drag.x)/pvK*m.s,dy=(e.clientY-drag.y)/pvK*m.s,ex=iw-S.W*m.s,ey=ih-S.H*m.s;drag={x:e.clientX,y:e.clientY};
+  if(Math.abs(ex)>1)fx=Math.max(0,Math.min(1,fx-dx/ex));if(Math.abs(ey)>1)fy=Math.max(0,Math.min(1,fy-dy/ey));drawPreview(geo());drawSheet(geo(),plan(geo()))});
+pv.addEventListener('pointerup',()=>{drag=null;pv.style.cursor=img&&movable()?'grab':'default'});
+pv.addEventListener('dblclick',()=>{fx=fy=.5;render()});
+let rq=0;const ro=new ResizeObserver(()=>{cancelAnimationFrame(rq);rq=requestAnimationFrame(render)});ro.observe(stage);
+
+syncFields();const smp=makeSample();setImg(smp,smp.width,smp.height,'Sample image loaded. Choose your own photo.');
+(async()=>{try{const u=window.claude&&window.claude.use;dl=u?await window.claude.use('downloads'):null}catch(e){dl=null}dlDone=true})();
+}
+</script>
+</body>
+</html>
